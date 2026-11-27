@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>素養導向測驗生成器</title>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Sans+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+    <!-- === 檔案解析函式庫 === -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+
+    <style>
+      body { font-family: 'Noto Sans TC', sans-serif; }
+      .result-area {
+        font-family: 'Noto Sans Mono', 'Consolas', 'Monaco', monospace;
+      }
+      .loading-overlay {
+        background-color: rgba(255, 255, 255, 0.8);
+        backdrop-filter: blur(2px);
+      }
+    </style>
+  </head>
+  <body class="bg-slate-50 text-slate-800">
+    <div id="root"></div>
+
+    <script type="text/babel">
+      const { useState, useEffect, useRef } = React;
+
+      // Icons
+      const IconBook = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>;
+      const IconKey = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>;
+      const IconUpload = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>;
+      const IconSend = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>;
+      const IconCopy = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>;
+      const IconCheck = () => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>;
+      const IconSquare = () => <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/></svg>;
+      const IconCheckSquare = () => <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2-2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>;
+      const IconLoading = () => <svg className="animate-spin" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>;
+      const IconGraduation = (props) => <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" {...props}><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>;
+
+      function App() {
+        const [apiKey, setApiKey] = useState('');
+        const [inputText, setInputText] = useState('');
+        const [result, setResult] = useState('');
+        const [loading, setLoading] = useState(false);
+        const [processingFile, setProcessingFile] = useState(false);
+        const [fileStatus, setFileStatus] = useState('');
+        const [error, setError] = useState(null);
+        const [showKeyInput, setShowKeyInput] = useState(true);
+        const [gradeLevel, setGradeLevel] = useState('middle');
+        
+        // 題型設定（包含素養閱讀、閱讀測驗及六種成績評量題型）
+        const [quizOptions, setQuizOptions] = useState({
+          reading: true,
+          readingComp: false,    // 閱讀測驗
+          trueFalse: true,       // 是非題
+          multipleChoice: true,  // 單選題
+          pictureQA: false,      // 看圖回答問題
+          fillInBox: false,      // 填填看
+          matching: false,       // 連連看
+          fillInBlank: false     // 填充題
+        });
+
+        const fileInputRef = useRef(null);
+
+        useEffect(() => {
+          const savedKey = localStorage.getItem('gemini_api_key');
+          if (savedKey) {
+            setApiKey(savedKey);
+            setShowKeyInput(false);
+          }
+        }, []);
+
+        const handleSaveKey = () => {
+          if (apiKey.trim()) {
+            localStorage.setItem('gemini_api_key', apiKey);
+            setShowKeyInput(false);
+          }
+        };
+
+        const toggleQuizOption = (key) => {
+          setQuizOptions(prev => ({ ...prev, [key]: !prev[key] }));
+        };
+
+        const handleFileUpload = async (event) => {
+          const file = event.target.files[0];
+          if (!file) return;
+
+          setProcessingFile(true);
+          setFileStatus(`正在讀取 ${file.name}...`);
+          setError(null);
+
+          try {
+            let extractedText = "";
+            if (file.type === "application/pdf") {
+              const arrayBuffer = await file.arrayBuffer();
+              const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+              let fullText = "";
+              for (let i = 1; i <= pdf.numPages; i++) {
+                const page = await pdf.getPage(i);
+                const textContent = await page.getTextContent();
+                fullText += textContent.items.map(item => item.str).join(' ');
+              }
+              extractedText = fullText;
+            } else if (file.name.endsWith('.docx')) {
+              const arrayBuffer = await file.arrayBuffer();
+              const res = await mammoth.extractRawText({ arrayBuffer });
+              extractedText = res.value;
+            } else if (file.type.startsWith("image/")) {
+              const { data: { text } } = await Tesseract.recognize(file, 'chi_tra+eng');
+              extractedText = text;
+            } else {
+              extractedText = await file.text();
+            }
+
+            setInputText(prev => prev ? prev + "\n\n" + extractedText : extractedText);
+            setFileStatus("匯入成功！");
+            setTimeout(() => setProcessingFile(false), 800);
+          } catch (err) {
+            setError(`檔案處理失敗：${err.message}`);
+            setProcessingFile(false);
+          }
+        };
+
+        const handleGenerate = () => {
+          if (!apiKey) { setError('請先設定 API Key'); setShowKeyInput(true); return; }
+          if (!inputText.trim()) { setError('請輸入教材內容'); return; }
+          if (!Object.values(quizOptions).some(v => v)) { setError('請至少選擇一種題型'); return; }
+
+          setLoading(true);
+          setError(null);
+          setResult('');
+
+          const gradeConfigs = {
+            'low': { name: '國小低年級 (1-2年級)', min: 100, max: 200, focus: '基礎生活禮儀、安全常識。' },
+            'middle': { name: '國小中年級 (3-4年級)', min: 300, max: 450, focus: '社會互動情境、因果關係與解決問題。' },
+            'high': { name: '國小高年級 (5-6年級)', min: 600, max: 800, focus: '媒體識讀、公民意識、批判思考。' }
+          };
+
+          const config = gradeConfigs[gradeLevel];
+          
+          const prompt = `
+            【角色任務】你是一位專業的國小語文與生活領域教師，擅長設計符合 108 課綱核心素養及國小定期成績評量的多元化測驗。
+            
+            【強制性約束：文章長度控制】
+            當生成「素養閱讀題組」時，改寫後的文章總字數「絕對嚴禁」超過 ${config.max} 字。
+            - 目標字數：${config.min} 至 ${config.max} 字之間。
+            - 如果原文太長，請僅選取核心段落進行摘要，不要全部保留。
+
+            【適用對象】${config.name}
+            【教材背景】
+            ${inputText}
+
+            ---
+
+            【各題型生成需求與規範】（僅生成使用者下方清單中指定的題型）
+
+            1. [素養閱讀題組]
+              - 請根據上述教材，改寫成一篇約「${config.min}-${config.max}」字的流暢文章。
+              - 設計 3 個題目，檢測學生對文章內容的整合詮釋能力。
+              - 須附正確答案與解析。
+
+            2. [閱讀測驗]
+              - 根據教材主題撰寫一篇短小精悍、故事性或知識性強的閱讀短文（字數約為素養閱讀題組的一半，適合段考閱讀測驗題型）。
+              - 設計 3 題選擇題，重點檢測「擷取訊息（細節查找）」、「文意推論」及「詞語／主旨理解」。
+              - 須附正確答案與解析。
+
+            3. [是非題與單選題]
+              - **重要規定**：這兩類題目「不需要」引用上述閱讀文章的具體細節。
+              - **出題核心**：請將教材中傳達的知識或核心素養概念，轉化為「日常生活實踐情境」（如：購物、過馬路、校園相處、環境保護）。
+              - **數量**：勾選的項目各出 3 題。
+              - 須附正確答案與解析。
+
+            4. [看圖回答問題]
+              - 設計 2 題適合搭配圖片或情境插畫的題目。
+              - 每題開頭請先用【圖片情境說明：...】詳細描述畫面內容（例如：圖中人物的表情、動作、標誌或環境細節，方便老師尋找配圖或直接以文字替代圖片出題）。
+              - 接著根據該畫面設計 1~2 個引導學生觀察、判斷並回答的素養問題。
+              - 須附參考答案與解析。
+
+            5. [填填看]
+              - 設計 1 個題組（內含 4 個小題）。
+              - 請先列出「參考選項詞庫」（提供 5~6 個詞語選項，包含干擾項，用全形括號或方框標示）。
+              - 接著提供 4 句與教材概念相關的生活情境短句，句中留出空格（例如：（　　）），讓學生從上方詞庫中選出最適當的詞語填入。
+              - 須附正確答案與解析。
+
+            6. [連連看]
+              - 設計 4 組具備因果關係、行為與後果、或生活情境與正確做法的配對項目。
+              - 以清楚的左右兩欄文字呈現（例如：左欄 1~4，右欄 甲~丁，並打亂順序），方便老師直接複製排版成試卷連線題。
+              - 須附正確配對答案與解析。
+
+            7. [填充題]
+              - 設計 3 題無提供選項的開放式空格填寫題，句子中以「（　　　）」標示空格。
+              - 著重於教材核心概念、關鍵語詞或正確生活態度的理解與回憶。
+              - 須附參考答案與解析。
+
+            ---
+
+            【輸出格式要求】
+            - 使用純文字，不使用 Markdown 標籤（如 ** 或 #）。
+            - 每個大題標題前請空一行，並加上大題編號（如：一、素養閱讀題組）。
+            - 文字難易度須嚴格符合 ${config.name} 的認知水準。
+
+            【生成的題型清單】
+            ${quizOptions.reading ? '- 生成：素養閱讀題組' : ''}
+            ${quizOptions.readingComp ? '- 生成：閱讀測驗（短文＋3題選擇題）' : ''}
+            ${quizOptions.trueFalse ? '- 生成：生活情境是非題' : ''}
+            ${quizOptions.multipleChoice ? '- 生成：生活情境單選題' : ''}
+            ${quizOptions.pictureQA ? '- 生成：看圖回答問題' : ''}
+            ${quizOptions.fillInBox ? '- 生成：填填看（附參考詞庫）' : ''}
+            ${quizOptions.matching ? '- 生成：連連看（左右配對）' : ''}
+            ${quizOptions.fillInBlank ? '- 生成：填充題' : ''}
+          `;
+
+          // 直接從前端呼叫 Google Gemini REST API（支援 GitHub Pages 純靜態部署）
+          const callGeminiAPI = async () => {
+            const models = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+            let lastError = null;
+
+            for (const model of models) {
+              try {
+                const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey.trim())}`;
+                const response = await fetch(url, {
+                  method: 'POST',
+                  headers: {
+                    'Content-Type': 'application/json'
+                  },
+                  body: JSON.stringify({
+                    contents: [
+                      {
+                        parts: [{ text: prompt }]
+                      }
+                    ],
+                    generationConfig: {
+                      temperature: 0.7,
+                      maxOutputTokens: 4096
+                    }
+                  })
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                  throw new Error(data.error?.message || `API 請求失敗 (HTTP ${response.status})`);
+                }
+
+                const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (!generatedText) {
+                  throw new Error('模型未回傳任何文字內容，請重試。');
+                }
+
+                setResult(generatedText);
+                setLoading(false);
+                return;
+              } catch (err) {
+                lastError = err;
+                // 若為 API Key 無效或權限錯誤則直接中斷不重試其他模型
+                if (err.message && (err.message.includes('API key not valid') || err.message.includes('API_KEY_INVALID'))) {
+                  break;
+                }
+              }
+            }
+
+            setError(`生成失敗：${lastError ? lastError.message : '無法連線至 Gemini API，請檢查網路或 API Key 是否正確。'}`);
+            setLoading(false);
+          };
+
+          callGeminiAPI();
+        };
+
+        const handleCopy = () => {
+          try {
+            const textArea = document.createElement("textarea");
+            textArea.value = result;
+            document.body.appendChild(textArea);
+            textArea.select();
+            document.execCommand('copy');
+            document.body.removeChild(textArea);
+            setFileStatus("已複製到剪貼簿！");
+            setProcessingFile(true);
+            setTimeout(() => setProcessingFile(false), 800);
+          } catch (err) {
+            if (navigator.clipboard) {
+              navigator.clipboard.writeText(result);
+              setFileStatus("已複製到剪貼簿！");
+              setProcessingFile(true);
+              setTimeout(() => setProcessingFile(false), 800);
+            }
+          }
+        };
+
+        // 成績評量題型按鈕設定列表
+        const assessmentButtons = [
+          { id: 'readingComp', label: '閱讀測驗', sub: '短文＋文意理解' },
+          { id: 'trueFalse', label: '是非題 (3題)', sub: '生活實踐情境' },
+          { id: 'multipleChoice', label: '單選題 (3題)', sub: '生活實踐情境' },
+          { id: 'pictureQA', label: '看圖回答問題', sub: '附圖片情境描述' },
+          { id: 'fillInBox', label: '填填看', sub: '附參考選項詞庫' },
+          { id: 'matching', label: '連連看', sub: '情境與概念配對' },
+          { id: 'fillInBlank', label: '填充題', sub: '關鍵概念填空' }
+        ];
+
+        return (
+          <div className="min-h-screen bg-slate-50 flex flex-col relative">
+            <input type="file" ref={fileInputRef} onChange={handleFileUpload} className="hidden" />
+            
+            {processingFile && (
+              <div className="fixed inset-0 z-[60] flex items-center justify-center loading-overlay">
+                <div className="bg-white p-6 rounded-xl shadow-2xl flex flex-col items-center border border-slate-200">
+                  <div className="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+                  <h3 className="text-lg font-bold text-emerald-800 text-center">系統通知</h3>
+                  <p className="text-slate-600 mt-2 text-sm">{fileStatus}</p>
+                </div>
+              </div>
+            )}
+
+            <header className="bg-indigo-600 text-white shadow-lg sticky top-0 z-50">
+              <div className="container mx-auto px-4 py-4 flex items-center justify-between">
+                <div className="flex items-center space-x-3">
+                  <IconBook />
+                  <h1 className="text-xl font-bold tracking-tight">素養導向測驗生成器 <span className="text-xs font-normal bg-indigo-500/50 px-2 py-0.5 rounded ml-2">多元評量版</span></h1>
+                </div>
+                <button onClick={() => setShowKeyInput(!showKeyInput)} className="bg-indigo-700 hover:bg-indigo-800 px-3 py-1.5 rounded text-sm transition-colors flex items-center gap-2">
+                  <IconKey /> {apiKey ? '更換 Key' : '設定 Key'}
+                </button>
+              </div>
+            </header>
+
+            <main className="container mx-auto px-4 py-6 max-w-7xl flex-grow grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="flex flex-col gap-4">
+                {showKeyInput && (
+                  <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+                    <h2 className="text-sm font-bold text-slate-700 mb-2">Gemini API Key</h2>
+                    <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="請輸入 API Key" className="w-full p-2 border rounded mb-2 text-sm focus:ring-2 focus:ring-indigo-500 outline-none" />
+                    <button onClick={handleSaveKey} className="w-full bg-indigo-600 text-white py-2 rounded text-sm font-bold hover:bg-indigo-700 transition-colors">儲存 API Key</button>
+                  </div>
+                )}
+                
+                <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col h-[300px]">
+                  <div className="p-3 border-b bg-slate-50 flex justify-between items-center font-semibold text-slate-700">
+                    <span className="text-sm">教材原文 (靈感來源)</span>
+                    <button onClick={() => fileInputRef.current.click()} className="text-xs bg-indigo-50 border border-indigo-200 text-indigo-700 px-2 py-1 rounded hover:bg-indigo-100 flex items-center gap-1 transition-colors">
+                      <IconUpload /> 上傳檔案
+                    </button>
+                  </div>
+                  <textarea value={inputText} onChange={(e) => setInputText(e.target.value)} className="flex-1 p-4 resize-none outline-none text-slate-700 text-sm leading-relaxed" placeholder="請貼上課文、學習單或教材內容..." />
+                </div>
+
+                <div className="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-5">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-500 mb-3 flex items-center gap-2 uppercase tracking-wider">
+                      <IconGraduation className="w-4 h-4" /> 1. 學生程度設定
+                    </h3>
+                    <div className="grid grid-cols-3 gap-3">
+                      {[
+                        { id: 'low', label: '低年級', range: '100-200字' },
+                        { id: 'middle', label: '中年級', range: '300-450字' },
+                        { id: 'high', label: '高年級', range: '600-800字' }
+                      ].map(l => (
+                        <button 
+                          key={l.id} 
+                          onClick={() => setGradeLevel(l.id)} 
+                          className={`flex flex-col items-center py-2 text-sm rounded-xl border font-bold transition-all ${gradeLevel === l.id ? 'bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-200' : 'bg-white text-slate-500 border-slate-200 hover:bg-slate-50'}`}
+                        >
+                          <span>{l.label}</span>
+                          <span className={`text-[10px] font-normal ${gradeLevel === l.id ? 'text-indigo-100' : 'text-slate-400'}`}>{l.range}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-500 mb-3 flex items-center gap-2 uppercase tracking-wider">
+                      <IconCheckSquare className="w-4 h-4" /> 2. 題型與成績評量模式
+                    </h3>
+                    <div className="space-y-2.5">
+                      {/* 素養閱讀題組 */}
+                      <button
+                        onClick={() => toggleQuizOption('reading')}
+                        className={`w-full flex items-center justify-between px-4 py-3 text-sm rounded-xl border transition-all ${quizOptions.reading ? 'bg-indigo-50 border-indigo-300 text-indigo-800' : 'bg-white text-slate-400 border-slate-200 hover:bg-slate-50'}`}
+                      >
+                        <div className="flex items-center gap-3">
+                          {quizOptions.reading ? <IconCheckSquare className="text-indigo-600" /> : <IconSquare />}
+                          <div className="text-left">
+                            <div className="font-bold">素養閱讀題組 (嚴格限字數)</div>
+                            <div className="text-[10px] opacity-70">AI 將自動摘要原文，確保長度適中</div>
+                          </div>
+                        </div>
+                      </button>
+
+                      {/* 成績評量多元題型網格 (2欄排列) */}
+                      <div className="grid grid-cols-2 gap-2">
+                        {assessmentButtons.map(opt => (
+                          <button
+                            key={opt.id}
+                            onClick={() => toggleQuizOption(opt.id)}
+                            className={`flex flex-col items-center justify-center gap-1 p-3 text-sm rounded-xl border transition-all ${quizOptions[opt.id] ? 'bg-emerald-50 border-emerald-300 text-emerald-800 shadow-sm' : 'bg-white text-slate-400 border-slate-200 hover:bg-slate-50'}`}
+                          >
+                            <div className="flex items-center gap-1.5 font-bold">
+                              {quizOptions[opt.id] ? <IconCheckSquare className="text-emerald-600 shrink-0" /> : <IconSquare className="shrink-0" />}
+                              <span>{opt.label}</span>
+                            </div>
+                            <span className="text-[10px] opacity-70 font-normal">{opt.sub}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  <button onClick={handleGenerate} disabled={loading || !inputText} className="w-full bg-indigo-600 hover:bg-indigo-700 text-white py-4 rounded-2xl font-bold flex items-center justify-center gap-3 disabled:bg-slate-300 transition-all shadow-lg active:scale-[0.98]">
+                    {loading ? <IconLoading /> : <IconSend />} 
+                    <span>{loading ? 'AI 正嚴格控管字數生成中...' : '生成生活素養測驗'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="bg-white rounded-xl shadow-sm border border-slate-200 flex flex-col min-h-[600px] overflow-hidden">
+                <div className="p-3 border-b bg-slate-50 flex justify-between items-center font-semibold text-slate-700">
+                  <span className="flex items-center gap-2 text-sm"><IconCheck className="text-emerald-600" /> 測驗預覽視窗</span>
+                  <button onClick={handleCopy} disabled={!result} className="p-2 hover:bg-slate-200 rounded-lg text-slate-500 disabled:opacity-30"><IconCopy /></button>
+                </div>
+                <div className="flex-1 p-6 overflow-y-auto result-area bg-white text-sm leading-relaxed whitespace-pre-wrap selection:bg-indigo-100">
+                  {error && (
+                    <div className="bg-red-50 text-red-600 p-4 rounded-xl border border-red-100 flex flex-col gap-2">
+                      <span className="font-bold">發生錯誤</span>
+                      <span className="text-xs">{error}</span>
+                    </div>
+                  )}
+                  {result || (loading ? (
+                    <div className="flex flex-col items-center justify-center h-full space-y-6">
+                      <div className="relative">
+                        <div className="w-16 h-16 border-4 border-indigo-100 border-t-indigo-600 rounded-full animate-spin"></div>
+                        <IconBook className="absolute inset-0 m-auto text-indigo-300 w-6 h-6" />
+                      </div>
+                      <div className="text-center">
+                        <p className="text-slate-700 font-bold mb-1">正在進行字數調控與出題...</p>
+                        <p className="text-slate-400 text-xs">請稍候，AI 正在確保內容不超長</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col items-center justify-center h-full text-slate-300 space-y-4">
+                      <IconBook className="w-12 h-12" />
+                      <p className="text-slate-400">尚未生成測驗內容</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </main>
+          </div>
+        );
+      }
+
+      const root = ReactDOM.createRoot(document.getElementById('root'));
+      root.render(<App />);
+    </script>
+  </body>
+</html>
